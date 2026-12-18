@@ -1,4 +1,9 @@
 
+local Menu = require("menu")
+local Credits = require("credits")
+
+local gameState = "menu"
+
 local pixelFont
 local pixelFontSmall
 local pixelFontLarge
@@ -7,7 +12,8 @@ local playerImage
 local playerQuads = {}
 
 local backgroundMusic
-local musicError = nil
+local musicError
+local fontLoadError
 
 local playerDirection = 1
 local animationFrame = 1
@@ -23,7 +29,8 @@ local healingRate = 3
 local safeRadius = 110
 
 local dayTime = 0
-local dayLength = 120
+local dayDuration = 80
+local nightDuration = 50
 local isNight = false
 local dayCount = 1
 local nightsSurvived = 0
@@ -103,63 +110,151 @@ local retryButton = {
     height = 48
 }
 
-function loadCustomFont()
-    local function createFont(size)
-        local success, result = pcall(function()
-            return love.graphics.newFont("customfont.ttf", size)
-        end)
+-- =========================================================
+-- CUSTOM FONT
+-- =========================================================
 
-        if success then
-            result:setFilter("nearest", "nearest")
-            return result
-        end
+local FONT_PATH = "font/custonfont.ttf"
+
+local function createFont(size)
+    local fileInfo = love.filesystem.getInfo(FONT_PATH)
+
+    if not fileInfo then
+        fontLoadError = "Font file not found: " .. FONT_PATH
+        print("====================================")
+        print("FONT ERROR: " .. fontLoadError)
+        print("Check the font folder and filename.")
+        print("====================================")
 
         local fallback = love.graphics.newFont(size)
         fallback:setFilter("nearest", "nearest")
         return fallback
     end
 
-    pixelFont = createFont(10)
-    pixelFontSmall = createFont(8)
-    pixelFontLarge = createFont(14)
-end
+    local success, result = pcall(function()
+        return love.graphics.newFont(FONT_PATH, size)
+    end)
 
-function loadBackgroundMusic()
-    local possiblePaths = {
-        "music/backgroundmusic.wav",
-    }
+    if success and result then
+        result:setFilter("nearest", "nearest")
 
-    for _, path in ipairs(possiblePaths) do
-        local success, result = pcall(function()
-            return love.audio.newSource(path, "stream")
-        end)
+        print(
+            "CUSTOM FONT LOADED: "
+            .. FONT_PATH
+            .. " ("
+            .. size
+            .. "px)"
+        )
 
-        if success then
-            backgroundMusic = result
-            backgroundMusic:setLooping(true)
-            backgroundMusic:setVolume(0.30)
-            backgroundMusic:play()
-            return
-        end
+        return result
     end
 
-    musicError = "BACKGROUND MUSIC NOT FOUND\nCheck backgroundmusic.ogg"
+    fontLoadError = tostring(result)
+
+    print("====================================")
+    print("CUSTOM FONT LOADING FAILED")
+    print(fontLoadError)
+    print("Using default LÖVE font.")
+    print("====================================")
+
+    local fallback = love.graphics.newFont(size)
+    fallback:setFilter("nearest", "nearest")
+    return fallback
 end
+
+local function loadCustomFont()
+    fontLoadError = nil
+
+    pixelFont = createFont(12)
+    pixelFontSmall = createFont(10)
+    pixelFontLarge = createFont(20)
+
+    if fontLoadError then
+        print("WARNING: CUSTOM FONT NOT FULLY LOADED.")
+    else
+        print("====================================")
+        print("ALL CUSTOM FONT SIZES LOADED.")
+        print("FONT: " .. FONT_PATH)
+        print("====================================")
+    end
+end
+
+
+local function loadBackgroundMusic()
+    local success, result = pcall(function()
+        return love.audio.newSource(
+            "music/backgroundmusic.wav",
+            "stream"
+        )
+    end)
+
+    if success and result then
+        backgroundMusic = result
+
+        local settingsSuccess, settingsError = pcall(function()
+            backgroundMusic:setLooping(true)
+            backgroundMusic:setVolume(0.20)
+        end)
+
+        if not settingsSuccess then
+            musicError = tostring(settingsError)
+            print("MUSIC SETTINGS ERROR: " .. musicError)
+        else
+            musicError = nil
+            print("BACKGROUND MUSIC LOADED SUCCESSFULLY.")
+        end
+    else
+        backgroundMusic = nil
+        musicError = tostring(result)
+
+        print("====================================")
+        print("MUSIC LOAD ERROR:")
+        print(musicError)
+        print("====================================")
+    end
+end
+
+function handleMenuAction(action)
+    if action == "play" then
+        gameState = "game"
+
+    elseif action == "credits" then
+        gameState = "credits"
+
+    elseif action == "menu" then
+        gameState = "menu"
+
+    elseif action == "quit" then
+        love.event.quit()
+    end
+end
+
 
 function love.load()
     love.window.setMode(800, 600)
     love.window.setTitle("LAST CAMPFIRE")
 
-    loadCustomFont()
+    love.graphics.setDefaultFilter("nearest", "nearest")
 
     math.randomseed(os.time())
 
+    loadCustomFont()
+    loadBackgroundMusic()
+
+    Menu.init(pixelFontLarge, pixelFontSmall, backgroundMusic)
+    Credits.init(pixelFontLarge, pixelFontSmall)
+
     local success, result = pcall(function()
-        return love.graphics.newImage("assests/player_spritesheet.png")
+        return love.graphics.newImage(
+            "assests/player_spritesheet.png"
+        )
     end)
 
     if not success then
-        gameError = "PLAYER IMAGE NOT FOUND\nCheck assests/player_spritesheet.png"
+        gameError =
+            "PLAYER IMAGE NOT FOUND\nCheck assests/player_spritesheet.png"
+
+        print("PLAYER IMAGE ERROR: " .. tostring(result))
         return
     end
 
@@ -169,7 +264,10 @@ function love.load()
     local imageWidth, imageHeight = playerImage:getDimensions()
 
     if imageWidth % 3 ~= 0 or imageHeight % 4 ~= 0 then
-        gameError = "INVALID SPRITE SHEET SIZE\nExpected 3 columns and 4 rows."
+        gameError =
+            "INVALID SPRITE SHEET SIZE\nExpected 3 columns and 4 rows."
+
+        print(gameError)
         return
     end
 
@@ -191,11 +289,12 @@ function love.load()
         end
     end
 
-    loadBackgroundMusic()
-
     generateWorld()
     updateCamera()
+
+    print("LAST CAMPFIRE INITIALIZED SUCCESSFULLY.")
 end
+
 
 function resetGame()
     playerHealth = maxHealth
@@ -232,6 +331,7 @@ function resetGame()
     generateWorld()
     updateCamera()
 end
+
 
 function generateWorld()
     trees = {
@@ -275,13 +375,11 @@ function generateWorld()
         local valid = true
 
         local fireDistance = math.sqrt(
-            (x - campfire.x)^2 +
-            (y - campfire.y)^2
+            (x - campfire.x)^2 + (y - campfire.y)^2
         )
 
         local playerDistance = math.sqrt(
-            (x - player.x)^2 +
-            (y - player.y)^2
+            (x - player.x)^2 + (y - player.y)^2
         )
 
         if fireDistance < 130 or playerDistance < 100 then
@@ -330,8 +428,7 @@ function isValidResourceSpawn(x, y, minimumDistance)
     end
 
     local fireDistance = math.sqrt(
-        (x - campfire.x)^2 +
-        (y - campfire.y)^2
+        (x - campfire.x)^2 + (y - campfire.y)^2
     )
 
     if fireDistance < 75 then
@@ -339,8 +436,7 @@ function isValidResourceSpawn(x, y, minimumDistance)
     end
 
     local playerDistance = math.sqrt(
-        (x - player.x)^2 +
-        (y - player.y)^2
+        (x - player.x)^2 + (y - player.y)^2
     )
 
     if playerDistance < 100 then
@@ -408,6 +504,7 @@ function updateCamera()
     cameraY = math.max(0, math.min(worldHeight - 600, cameraY))
 end
 
+
 function rectanglesOverlap(x1, y1, w1, h1, x2, y2, w2, h2)
     return x1 < x2 + w2 and
            x1 + w1 > x2 and
@@ -443,6 +540,7 @@ function isBlocked(x, y)
 
     return false
 end
+
 
 function getNearestWood()
     local nearestItem = nil
@@ -573,7 +671,12 @@ function drawCampfireGlow()
         local glowRadius = radius * (i / 12)
 
         love.graphics.setColor(1, 0.43, 0.12, 0.012)
-        love.graphics.circle("fill", campfire.x, campfire.y, glowRadius)
+        love.graphics.circle(
+            "fill",
+            campfire.x,
+            campfire.y,
+            glowRadius
+        )
     end
 
     love.graphics.setColor(1, 0.42, 0.12, 0.035)
@@ -582,7 +685,13 @@ end
 
 function drawTree(tree)
     love.graphics.setColor(0.25, 0.12, 0.055)
-    love.graphics.rectangle("fill", tree.x + 12, tree.y + 20, 16, 30)
+    love.graphics.rectangle(
+        "fill",
+        tree.x + 12,
+        tree.y + 20,
+        16,
+        30
+    )
 
     love.graphics.setColor(0.03, 0.20, 0.08)
     love.graphics.circle("fill", tree.x + 20, tree.y + 15, 27)
@@ -595,6 +704,7 @@ function drawTree(tree)
     love.graphics.circle("fill", tree.x + 20, tree.y + 5, 16)
 end
 
+
 function drawWood(item)
     love.graphics.setColor(0.35, 0.16, 0.06)
     love.graphics.rectangle("fill", item.x, item.y, 23, 10)
@@ -605,6 +715,7 @@ function drawWood(item)
     love.graphics.setColor(0.85, 0.58, 0.28)
     love.graphics.rectangle("fill", item.x + 2, item.y + 1, 3, 8)
 end
+
 
 function drawRock(item)
     love.graphics.setColor(0.25, 0.27, 0.28)
@@ -625,21 +736,46 @@ function drawRock(item)
     love.graphics.circle("fill", item.x - 3, item.y - 3, 3)
 end
 
+
 function drawCampfire()
     love.graphics.setColor(0.30, 0.15, 0.07)
-    love.graphics.rectangle("fill", campfire.x - 15, campfire.y + 5, 30, 8)
-    love.graphics.rectangle("fill", campfire.x - 15, campfire.y - 3, 30, 8)
+    love.graphics.rectangle(
+        "fill",
+        campfire.x - 15,
+        campfire.y + 5,
+        30,
+        8
+    )
+
+    love.graphics.rectangle(
+        "fill",
+        campfire.x - 15,
+        campfire.y - 3,
+        30,
+        8
+    )
 
     if fireFuel > 0 then
         local flicker = math.sin(flameTimer * 8) * 2
 
         love.graphics.setColor(1, 0.25, 0.02)
-        love.graphics.circle("fill", campfire.x, campfire.y, 12 + flicker)
+        love.graphics.circle(
+            "fill",
+            campfire.x,
+            campfire.y,
+            12 + flicker
+        )
 
         love.graphics.setColor(1, 0.65, 0.05)
-        love.graphics.circle("fill", campfire.x, campfire.y, 7 + flicker * 0.5)
+        love.graphics.circle(
+            "fill",
+            campfire.x,
+            campfire.y,
+            7 + flicker * 0.5
+        )
     end
 end
+
 
 function drawStorage()
     if not storageBuilt then
@@ -647,7 +783,13 @@ function drawStorage()
     end
 
     love.graphics.setColor(0.16, 0.17, 0.19)
-    love.graphics.rectangle("fill", storage.x, storage.y, storage.width, storage.height)
+    love.graphics.rectangle(
+        "fill",
+        storage.x,
+        storage.y,
+        storage.width,
+        storage.height
+    )
 
     love.graphics.setColor(0.35, 0.37, 0.40)
     love.graphics.rectangle(
@@ -668,7 +810,13 @@ function drawStorage()
     )
 
     love.graphics.setColor(0.65, 0.67, 0.70)
-    love.graphics.rectangle("fill", storage.x + 14, storage.y + 2, 8, 4)
+    love.graphics.rectangle(
+        "fill",
+        storage.x + 14,
+        storage.y + 2,
+        8,
+        4
+    )
 end
 
 function drawPlayer()
@@ -721,20 +869,48 @@ function drawNavigationArrow()
     love.graphics.rotate(angle + math.pi / 2)
 
     love.graphics.setColor(0, 0, 0, 0.7)
-    love.graphics.polygon("fill", 1, -17, -12, 12, 12, 12)
+    love.graphics.polygon(
+        "fill",
+        1, -17,
+        -12, 12,
+        12, 12
+    )
 
     love.graphics.setColor(1, 0.65, 0.1)
-    love.graphics.polygon("fill", 0, -15, -8, 9, 8, 9)
+    love.graphics.polygon(
+        "fill",
+        0, -15,
+        -8, 9,
+        8, 9
+    )
 
     love.graphics.pop()
 
     love.graphics.setColor(1, 0.85, 0.35)
     love.graphics.setFont(pixelFontSmall)
-    love.graphics.printf("CAMPFIRE", arrowX - 45, arrowY + 17, 90, "center")
+
+    love.graphics.printf(
+        "CAMPFIRE",
+        arrowX - 45,
+        arrowY + 17,
+        90,
+        "center"
+    )
+
     love.graphics.setFont(pixelFont)
 end
 
+
 function love.update(dt)
+    if gameState == "menu" then
+        Menu.update(dt)
+        return
+
+    elseif gameState == "credits" then
+        Credits.update(dt)
+        return
+    end
+
     if gameError or playerHealth <= 0 then
         return
     end
@@ -754,16 +930,19 @@ function love.update(dt)
 
     dayTime = dayTime + dt
 
-    if dayTime >= dayLength then
-        if isNight then
-            nightsSurvived = nightsSurvived + 1
-        end
+    if not isNight and dayTime >= dayDuration then
+        -- Day has ended. Night begins.
+        isNight = true
+        dayTime = 0
 
-        dayTime = dayTime - dayLength
+    elseif isNight and dayTime >= nightDuration then
+        -- Night has ended. A new day begins.
+        isNight = false
+        dayTime = 0
+
+        nightsSurvived = nightsSurvived + 1
         dayCount = dayCount + 1
     end
-
-    isNight = dayTime >= dayLength / 2
 
     if fireFuel > 0 then
         fireFuel = fireFuel - fuelDrainRate * dt
@@ -777,6 +956,7 @@ function love.update(dt)
 
     local dx = playerCenterX - campfire.x
     local dy = playerCenterY - campfire.y
+
     local distance = math.sqrt(dx * dx + dy * dy)
 
     if isNight then
@@ -841,6 +1021,19 @@ function love.update(dt)
 end
 
 function love.keypressed(key)
+    if gameState == "menu" then
+        handleMenuAction(Menu.keypressed(key))
+        return
+
+    elseif gameState == "credits" then
+        handleMenuAction(Credits.keypressed(key))
+        return
+    end
+
+    if backgroundMusic and Menu.isMusicEnabled() then
+        Menu.startMusic()
+    end
+
     if gameError then
         return
     end
@@ -849,6 +1042,7 @@ function love.keypressed(key)
         if key == "r" then
             resetGame()
         end
+
         return
     end
 
@@ -860,6 +1054,7 @@ function love.keypressed(key)
                 wood = wood + woodValue
                 table.remove(woodItems, index)
             end
+
             return
         end
 
@@ -870,6 +1065,7 @@ function love.keypressed(key)
                 rocks = rocks + rockValue
                 table.remove(rockItems, rockIndex)
             end
+
             return
         end
 
@@ -890,9 +1086,15 @@ function love.keypressed(key)
 
             if rocks >= cost then
                 rocks = rocks - cost
+
                 fireUpgradeLevel = fireUpgradeLevel + 1
+
                 maxFireFuel = maxFireFuel + fireUpgradeIncrease
-                fireFuel = math.min(maxFireFuel, fireFuel + fireUpgradeIncrease)
+
+                fireFuel = math.min(
+                    maxFireFuel,
+                    fireFuel + fireUpgradeIncrease
+                )
             end
         end
     end
@@ -913,7 +1115,26 @@ function love.keypressed(key)
     end
 end
 
+function love.mousemoved(x, y, dx, dy)
+    if gameState == "menu" then
+        Menu.mousemoved(x, y)
+    end
+end
+
 function love.mousepressed(x, y, button)
+    if gameState == "menu" then
+        handleMenuAction(Menu.mousepressed(x, y, button))
+        return
+
+    elseif gameState == "credits" then
+        handleMenuAction(Credits.mousepressed(x, y, button))
+        return
+    end
+
+    if backgroundMusic and Menu.isMusicEnabled() then
+        Menu.startMusic()
+    end
+
     if button ~= 1 or playerHealth > 0 or gameError then
         return
     end
@@ -927,28 +1148,65 @@ function love.mousepressed(x, y, button)
 end
 
 function love.draw()
+    if gameError then
+        love.graphics.setColor(0.02, 0.04, 0.03)
+        love.graphics.rectangle("fill", 0, 0, 800, 600)
+
+        love.graphics.setColor(1, 0.2, 0.2)
+
+        love.graphics.setFont(
+            pixelFontLarge or love.graphics.getFont()
+        )
+
+        love.graphics.printf(
+            gameError,
+            50,
+            250,
+            700,
+            "center"
+        )
+
+        love.graphics.setColor(1, 1, 1)
+        return
+    end
+
+    if gameState == "menu" then
+        Menu.draw()
+        return
+
+    elseif gameState == "credits" then
+        Credits.draw()
+        return
+    end
+
     love.graphics.setFont(pixelFont)
+    love.graphics.setColor(1, 1, 1)
 
     love.graphics.setColor(0.08, 0.16, 0.10)
     love.graphics.rectangle("fill", 0, 0, 800, 600)
-
-    if gameError then
-        love.graphics.setColor(1, 0.2, 0.2)
-        love.graphics.setFont(pixelFontLarge)
-        love.graphics.printf(gameError, 50, 250, 700, "center")
-        love.graphics.setFont(pixelFont)
-        return
-    end
 
     love.graphics.push()
     love.graphics.translate(-cameraX, -cameraY)
 
     love.graphics.setColor(0.08, 0.16, 0.10)
-    love.graphics.rectangle("fill", 0, 0, worldWidth, worldHeight)
+    love.graphics.rectangle(
+        "fill",
+        0,
+        0,
+        worldWidth,
+        worldHeight
+    )
 
     for _, grass in ipairs(grassDetails) do
         love.graphics.setColor(0.12, 0.22, 0.12)
-        love.graphics.rectangle("fill", grass.x, grass.y, grass.size, 2)
+
+        love.graphics.rectangle(
+            "fill",
+            grass.x,
+            grass.y,
+            grass.size,
+            2
+        )
     end
 
     for _, item in ipairs(woodItems) do
@@ -991,7 +1249,14 @@ function love.draw()
 
     if isNight then
         love.graphics.setColor(0.02, 0.03, 0.12, 0.82)
-        love.graphics.rectangle("fill", 0, 0, worldWidth, worldHeight)
+
+        love.graphics.rectangle(
+            "fill",
+            0,
+            0,
+            worldWidth,
+            worldHeight
+        )
 
         love.graphics.setBlendMode("add")
         drawCampfireGlow()
@@ -1001,10 +1266,12 @@ function love.draw()
     love.graphics.pop()
 
     love.graphics.setColor(1, 1, 1)
+
     love.graphics.setFont(pixelFontLarge)
     love.graphics.print("LAST CAMPFIRE", 20, 15)
 
     love.graphics.setFont(pixelFontSmall)
+
     love.graphics.print("DAY: " .. dayCount, 680, 20)
     love.graphics.print(isNight and "NIGHT" or "DAY", 680, 35)
 
@@ -1014,8 +1281,12 @@ function love.draw()
 
     love.graphics.setFont(pixelFontSmall)
     love.graphics.setColor(1, 1, 1)
+
     love.graphics.print(
-        "CAMPFIRE FUEL: " .. math.floor(fireFuel) .. "/" .. maxFireFuel,
+        "CAMPFIRE FUEL: "
+        .. math.floor(fireFuel)
+        .. "/"
+        .. maxFireFuel,
         20,
         505
     )
@@ -1027,8 +1298,18 @@ function love.draw()
     love.graphics.rectangle("fill", 20, 520, fuelBarWidth, 8)
 
     love.graphics.setColor(1, 1, 1)
-    love.graphics.print("WOOD: " .. wood .. "/" .. maxCarryWood, 20, 445)
-    love.graphics.print("ROCKS: " .. rocks .. "/" .. maxCarryRocks, 20, 460)
+
+    love.graphics.print(
+        "WOOD: " .. wood .. "/" .. maxCarryWood,
+        20,
+        445
+    )
+
+    love.graphics.print(
+        "ROCKS: " .. rocks .. "/" .. maxCarryRocks,
+        20,
+        460
+    )
 
     local item = getNearestWood()
     local rock = getNearestRock()
@@ -1039,12 +1320,14 @@ function love.draw()
         else
             love.graphics.print("WOOD INVENTORY FULL", 320, 530)
         end
+
     elseif rock then
         if rocks < maxCarryRocks then
             love.graphics.print("[E] COLLECT ROCK", 330, 530)
         else
             love.graphics.print("ROCK INVENTORY FULL", 320, 530)
         end
+
     elseif isNearCampfire() then
         local promptX = 250
         local promptY = 480
@@ -1088,6 +1371,7 @@ function love.draw()
                     promptY + lineSpacing
                 )
             end
+
         elseif wood >= woodCost and fireFuel < maxFireFuel then
             love.graphics.print(
                 "[E] ADD WOOD TO FIRE",
@@ -1103,8 +1387,17 @@ function love.draw()
         end
 
     elseif isNearStorage() then
-        love.graphics.print("[E] DEPOSIT WOOD + ROCKS", 290, 490)
-        love.graphics.print("[Q] WITHDRAW WOOD + ROCKS", 280, 510)
+        love.graphics.print(
+            "[E] DEPOSIT WOOD + ROCKS",
+            290,
+            490
+        )
+
+        love.graphics.print(
+            "[Q] WITHDRAW WOOD + ROCKS",
+            280,
+            510
+        )
 
         if storageUpgradeLevel < 4 then
             local cost = storageUpgradeCosts[storageUpgradeLevel + 1]
@@ -1115,30 +1408,46 @@ function love.draw()
                 280,
                 530
             )
+
             love.graphics.print(
                 "NEXT CAPACITY: " .. nextCapacity,
                 300,
                 550
             )
         else
-            love.graphics.print("STORAGE FULLY UPGRADED", 300, 530)
+            love.graphics.print(
+                "STORAGE FULLY UPGRADED",
+                300,
+                530
+            )
         end
     end
 
     if storageBuilt then
         love.graphics.setColor(1, 1, 1)
+
         love.graphics.print(
-            "STORAGE WOOD: " .. storageWood .. "/" .. storageCapacity,
+            "STORAGE WOOD: "
+            .. storageWood
+            .. "/"
+            .. storageCapacity,
             20,
             380
         )
+
         love.graphics.print(
-            "STORAGE ROCKS: " .. storageRocks .. "/" .. storageRockCapacity,
+            "STORAGE ROCKS: "
+            .. storageRocks
+            .. "/"
+            .. storageRockCapacity,
             20,
             395
         )
+
         love.graphics.print(
-            "STORAGE LEVEL: " .. storageUpgradeLevel .. "/4",
+            "STORAGE LEVEL: "
+            .. storageUpgradeLevel
+            .. "/4",
             20,
             410
         )
@@ -1147,17 +1456,28 @@ function love.draw()
     local healthBarWidth = 140 * (playerHealth / maxHealth)
 
     love.graphics.setColor(1, 1, 1)
-    love.graphics.print("HEALTH: " .. math.floor(playerHealth) .. "%", 20, 545)
+
+    love.graphics.print(
+        "HEALTH: " .. math.floor(playerHealth) .. "%",
+        20,
+        545
+    )
 
     love.graphics.setColor(0.15, 0.15, 0.15)
     love.graphics.rectangle("fill", 20, 560, 140, 6)
 
     love.graphics.setColor(0.85, 0.08, 0.08)
-    love.graphics.rectangle("fill", 20, 560, healthBarWidth, 6)
+    love.graphics.rectangle(
+        "fill",
+        20,
+        560,
+        healthBarWidth,
+        6
+    )
 
     if musicError then
         love.graphics.setColor(1, 0.5, 0.3)
-        love.graphics.print("MUSIC FILE NOT FOUND", 300, 20)
+        love.graphics.print("MUSIC ERROR", 300, 20)
     end
 
     if playerHealth <= 0 then
@@ -1166,11 +1486,26 @@ function love.draw()
 
         love.graphics.setColor(1, 0.1, 0.1)
         love.graphics.setFont(pixelFontLarge)
-        love.graphics.printf("YOU DIED", 0, 205, 800, "center")
+
+        love.graphics.printf(
+            "YOU DIED",
+            0,
+            205,
+            800,
+            "center"
+        )
 
         love.graphics.setFont(pixelFont)
         love.graphics.setColor(1, 1, 1)
-        love.graphics.printf("THE FOREST CLAIMED YOU", 0, 250, 800, "center")
+
+        love.graphics.printf(
+            "THE FOREST CLAIMED YOU",
+            0,
+            250,
+            800,
+            "center"
+        )
+
         love.graphics.printf(
             "NIGHTS SURVIVED: " .. nightsSurvived,
             0,
@@ -1180,6 +1515,7 @@ function love.draw()
         )
 
         love.graphics.setColor(0.15, 0.45, 0.18)
+
         love.graphics.rectangle(
             "fill",
             retryButton.x,
@@ -1191,6 +1527,7 @@ function love.draw()
         )
 
         love.graphics.setColor(1, 1, 1)
+
         love.graphics.printf(
             "RETRY",
             retryButton.x,
@@ -1199,6 +1536,12 @@ function love.draw()
             "center"
         )
 
-        love.graphics.printf("OR PRESS R", 0, 425, 800, "center")
+        love.graphics.printf(
+            "OR PRESS R",
+            0,
+            425,
+            800,
+            "center"
+        )
     end
 end

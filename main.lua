@@ -1,4 +1,8 @@
 
+local pixelFont
+local pixelFontSmall
+local pixelFontLarge
+
 local playerImage
 local playerQuads = {}
 
@@ -99,6 +103,27 @@ local retryButton = {
     height = 48
 }
 
+function loadCustomFont()
+    local function createFont(size)
+        local success, result = pcall(function()
+            return love.graphics.newFont("customfont.ttf", size)
+        end)
+
+        if success then
+            result:setFilter("nearest", "nearest")
+            return result
+        end
+
+        local fallback = love.graphics.newFont(size)
+        fallback:setFilter("nearest", "nearest")
+        return fallback
+    end
+
+    pixelFont = createFont(10)
+    pixelFontSmall = createFont(8)
+    pixelFontLarge = createFont(14)
+end
+
 function loadBackgroundMusic()
     local possiblePaths = {
         "music/backgroundmusic.wav",
@@ -124,6 +149,8 @@ end
 function love.load()
     love.window.setMode(800, 600)
     love.window.setTitle("LAST CAMPFIRE")
+
+    loadCustomFont()
 
     math.randomseed(os.time())
 
@@ -702,7 +729,9 @@ function drawNavigationArrow()
     love.graphics.pop()
 
     love.graphics.setColor(1, 0.85, 0.35)
+    love.graphics.setFont(pixelFontSmall)
     love.graphics.printf("CAMPFIRE", arrowX - 45, arrowY + 17, 90, "center")
+    love.graphics.setFont(pixelFont)
 end
 
 function love.update(dt)
@@ -898,12 +927,16 @@ function love.mousepressed(x, y, button)
 end
 
 function love.draw()
+    love.graphics.setFont(pixelFont)
+
     love.graphics.setColor(0.08, 0.16, 0.10)
     love.graphics.rectangle("fill", 0, 0, 800, 600)
 
     if gameError then
         love.graphics.setColor(1, 0.2, 0.2)
+        love.graphics.setFont(pixelFontLarge)
         love.graphics.printf(gameError, 50, 250, 700, "center")
+        love.graphics.setFont(pixelFont)
         return
     end
 
@@ -968,30 +1001,34 @@ function love.draw()
     love.graphics.pop()
 
     love.graphics.setColor(1, 1, 1)
-    love.graphics.print("LAST CAMPFIRE", 20, 20)
+    love.graphics.setFont(pixelFontLarge)
+    love.graphics.print("LAST CAMPFIRE", 20, 15)
 
+    love.graphics.setFont(pixelFontSmall)
     love.graphics.print("DAY: " .. dayCount, 680, 20)
-    love.graphics.print(isNight and "NIGHT" or "DAY", 680, 45)
+    love.graphics.print(isNight and "NIGHT" or "DAY", 680, 35)
 
     drawNavigationArrow()
 
-    local fuelBarWidth = 200 * (fireFuel / maxFireFuel)
+    local fuelBarWidth = 140 * (fireFuel / maxFireFuel)
 
-    love.graphics.setColor(0.15, 0.15, 0.15)
-    love.graphics.rectangle("fill", 20, 550, 200, 20)
-
-    love.graphics.setColor(1, 0.55, 0.05)
-    love.graphics.rectangle("fill", 20, 550, fuelBarWidth, 20)
-
+    love.graphics.setFont(pixelFontSmall)
     love.graphics.setColor(1, 1, 1)
     love.graphics.print(
         "CAMPFIRE FUEL: " .. math.floor(fireFuel) .. "/" .. maxFireFuel,
         20,
-        525
+        505
     )
 
-    love.graphics.print("WOOD: " .. wood .. "/" .. maxCarryWood, 20, 490)
-    love.graphics.print("ROCKS: " .. rocks .. "/" .. maxCarryRocks, 20, 465)
+    love.graphics.setColor(0.15, 0.15, 0.15)
+    love.graphics.rectangle("fill", 20, 520, 140, 8)
+
+    love.graphics.setColor(1, 0.55, 0.05)
+    love.graphics.rectangle("fill", 20, 520, fuelBarWidth, 8)
+
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.print("WOOD: " .. wood .. "/" .. maxCarryWood, 20, 445)
+    love.graphics.print("ROCKS: " .. rocks .. "/" .. maxCarryRocks, 20, 460)
 
     local item = getNearestWood()
     local rock = getNearestRock()
@@ -1009,40 +1046,65 @@ function love.draw()
             love.graphics.print("ROCK INVENTORY FULL", 320, 530)
         end
     elseif isNearCampfire() then
+        local promptX = 250
+        local promptY = 480
+        local lineSpacing = 18
+
         if fireUpgradeLevel < 5 then
             local cost = fireUpgradeCosts[fireUpgradeLevel + 1]
 
             if rocks >= cost then
                 love.graphics.print(
-                    "[F] UPGRADE FIRE DURATION (" .. cost .. " ROCKS)",
-                    250,
-                    505
+                    "[F] UPGRADE FIRE (" .. cost .. " ROCKS)",
+                    promptX,
+                    promptY
                 )
             else
                 love.graphics.print(
-                    "NEED " .. cost .. " ROCKS TO UPGRADE DURATION",
-                    250,
-                    505
+                    "NEED " .. cost .. " ROCKS TO UPGRADE",
+                    promptX,
+                    promptY
                 )
             end
         else
-            love.graphics.print("FIRE DURATION MAXED", 310, 505)
+            love.graphics.print(
+                "FIRE DURATION MAXED",
+                promptX,
+                promptY
+            )
         end
 
         if not storageBuilt then
             if wood >= 50 then
-                love.graphics.print("[H] BUILD STORAGE (50 WOOD)", 280, 530)
+                love.graphics.print(
+                    "[H] BUILD STORAGE (50 WOOD)",
+                    promptX,
+                    promptY + lineSpacing
+                )
             else
-                love.graphics.print("NEED 50 WOOD TO BUILD STORAGE", 280, 530)
+                love.graphics.print(
+                    "NEED 50 WOOD TO BUILD STORAGE",
+                    promptX,
+                    promptY + lineSpacing
+                )
             end
         elseif wood >= woodCost and fireFuel < maxFireFuel then
-            love.graphics.print("[E] ADD WOOD TO FIRE", 320, 530)
+            love.graphics.print(
+                "[E] ADD WOOD TO FIRE",
+                promptX,
+                promptY + lineSpacing
+            )
         else
-            love.graphics.print("CAMPFIRE", 355, 530)
+            love.graphics.print(
+                "CAMPFIRE",
+                promptX,
+                promptY + lineSpacing
+            )
         end
+
     elseif isNearStorage() then
-        love.graphics.print("[E] DEPOSIT WOOD + ROCKS", 290, 510)
-        love.graphics.print("[Q] WITHDRAW WOOD + ROCKS", 280, 530)
+        love.graphics.print("[E] DEPOSIT WOOD + ROCKS", 290, 490)
+        love.graphics.print("[Q] WITHDRAW WOOD + ROCKS", 280, 510)
 
         if storageUpgradeLevel < 4 then
             local cost = storageUpgradeCosts[storageUpgradeLevel + 1]
@@ -1051,15 +1113,15 @@ function love.draw()
             love.graphics.print(
                 "[G] UPGRADE STORAGE: " .. cost .. " ROCKS",
                 280,
-                550
+                530
             )
             love.graphics.print(
                 "NEXT CAPACITY: " .. nextCapacity,
                 300,
-                570
+                550
             )
         else
-            love.graphics.print("STORAGE FULLY UPGRADED", 300, 550)
+            love.graphics.print("STORAGE FULLY UPGRADED", 300, 530)
         end
     end
 
@@ -1068,28 +1130,30 @@ function love.draw()
         love.graphics.print(
             "STORAGE WOOD: " .. storageWood .. "/" .. storageCapacity,
             20,
-            415
+            380
         )
         love.graphics.print(
             "STORAGE ROCKS: " .. storageRocks .. "/" .. storageRockCapacity,
             20,
-            390
+            395
         )
         love.graphics.print(
             "STORAGE LEVEL: " .. storageUpgradeLevel .. "/4",
             20,
-            365
+            410
         )
     end
 
-    love.graphics.setColor(0.15, 0.15, 0.15)
-    love.graphics.rectangle("fill", 20, 585, 200, 10)
-
-    love.graphics.setColor(0.85, 0.08, 0.08)
-    love.graphics.rectangle("fill", 20, 585, playerHealth * 2, 10)
+    local healthBarWidth = 140 * (playerHealth / maxHealth)
 
     love.graphics.setColor(1, 1, 1)
-    love.graphics.print("HEALTH: " .. math.floor(playerHealth) .. "%", 20, 565)
+    love.graphics.print("HEALTH: " .. math.floor(playerHealth) .. "%", 20, 545)
+
+    love.graphics.setColor(0.15, 0.15, 0.15)
+    love.graphics.rectangle("fill", 20, 560, 140, 6)
+
+    love.graphics.setColor(0.85, 0.08, 0.08)
+    love.graphics.rectangle("fill", 20, 560, healthBarWidth, 6)
 
     if musicError then
         love.graphics.setColor(1, 0.5, 0.3)
@@ -1101,8 +1165,10 @@ function love.draw()
         love.graphics.rectangle("fill", 0, 0, 800, 600)
 
         love.graphics.setColor(1, 0.1, 0.1)
-        love.graphics.printf("YOU DIED", 0, 210, 800, "center")
+        love.graphics.setFont(pixelFontLarge)
+        love.graphics.printf("YOU DIED", 0, 205, 800, "center")
 
+        love.graphics.setFont(pixelFont)
         love.graphics.setColor(1, 1, 1)
         love.graphics.printf("THE FOREST CLAIMED YOU", 0, 250, 800, "center")
         love.graphics.printf(
